@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { getProfileContext, runProfileCommand } from "../src/profiles.js";
+import * as profiles from "../src/profiles.js";
 import { startMock } from "./mock-site.js";
 
 const execute = promisify(execFile);
@@ -17,10 +18,11 @@ async function home(t) {
   return dir;
 }
 
-test("profile switches preserve all aliases during concurrent writes and isolate origins and homes", async (t) => {
+test("profile switches preserve all aliases during concurrent writes and share accounts across project homes and isolate origins", async (t) => {
   const dir = await home(t);
   const settings = {
     profile: join(dir, "browser"),
+    accountsHome: dir,
     origin: "https://fanqienovel.com",
   };
   const initial = await getProfileContext(settings);
@@ -48,7 +50,7 @@ test("profile switches preserve all aliases during concurrent writes and isolate
         profile: join(dir, "other", "browser"),
       })
     ).account,
-    "default",
+    names[0],
   );
   for (const name of ["../outside", "a/b", "x\ny", ".", "__proto__"])
     await assert.rejects(use(name), /别名/);
@@ -60,6 +62,7 @@ test("book selection verifies ownership, handles duplicate titles and rejects a 
   const dir = await home(t);
   const settings = {
     profile: join(dir, "browser"),
+    accountsHome: dir,
     origin: "http://localhost:3001",
   };
   const config = await getProfileContext(settings);
@@ -88,19 +91,30 @@ test("book selection verifies ownership, handles duplicate titles and rejects a 
 
 test("CLI selects the current account and book across invocations", async (t) => {
   const dir = await home(t);
+  await mkdir(join(dir, "other-project"));
   const site = await startMock({ requireLogin: true });
   t.after(() => site.close());
   site.books.push({ book_id: novel.id, book_name: novel.title });
   const cli = async (...args) =>
     JSON.parse(
       (
-        await execute(process.execPath, ["bin/fanqie.js", ...args, "--json"], {
-          env: {
-            ...process.env,
-            FANQIE_HOME: dir,
-            FANQIE_TEST_ORIGIN: site.origin,
+        await execute(
+          process.execPath,
+          [
+            new URL("../bin/fanqie.js", import.meta.url).pathname,
+            ...args,
+            "--json",
+          ],
+          {
+            cwd: join(dir, "other-project"),
+            env: {
+              ...process.env,
+              FANQIE_HOME: dir,
+              FANQIE_ACCOUNTS_HOME: dir,
+              FANQIE_TEST_ORIGIN: site.origin,
+            },
           },
-        })
+        )
       ).stdout,
     );
   assert.equal((await cli("account", "current")).account, "default");
@@ -133,4 +147,154 @@ test("CLI selects the current account and book across invocations", async (t) =>
   await cli("account", "use", "作者一");
   assert.deepEqual((await cli("books", "current")).currentBook, novel);
   assert.deepEqual((await cli("books", "list", "--headless")).books, [novel]);
+  const fromAnotherProject = await execute(
+    process.execPath,
+    [
+      new URL("../bin/fanqie.js", import.meta.url).pathname,
+      "books",
+      "list",
+      "--headless",
+      "--json",
+    ],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        FANQIE_HOME: join(dir, "unrelated-project"),
+        FANQIE_ACCOUNTS_HOME: dir,
+        FANQIE_TEST_ORIGIN: site.origin,
+      },
+    },
+  );
+  assert.deepEqual(JSON.parse(fromAnotherProject.stdout).books, [novel]);
+  const beforeRestore = site.loginChecks;
+  const context = await getProfileContext({
+    profile: join(dir, "browser"),
+    accountsHome: dir,
+    origin: site.origin,
+  });
+  await rm(context.profile, { recursive: true });
+  await cli("account", "rename", "作者一新名字");
+  assert.deepEqual((await cli("books", "current")).currentBook, novel);
+  assert.deepEqual((await cli("books", "list", "--headless")).books, [novel]);
+  assert.equal(site.loginChecks, beforeRestore);
+  const restored = await getProfileContext({
+    profile: join(dir, "changed-project", "browser"),
+    accountsHome: dir,
+    origin: site.origin,
+  });
+  assert.equal(restored.profile, context.profile);
+  assert.equal(restored.account, "作者一新名字");
+  const snapshot = JSON.parse(await readFile(context.sessionFile, "utf8"));
+  assert.ok(snapshot.cookies.some((c) => c.name === "session"));
+});
+
+test("renaming a logged-in alias keeps its browser, book and pinned browser channel", async (t) => {
+  const dir = await home(t);
+  const settings = {
+    accountsHome: dir,
+    profile: join(dir, "browser"),
+    origin: "https://fanqienovel.com",
+    channel: "chrome",
+  };
+  const config = await getProfileContext(settings);
+  await runProfileCommand("books use", novel.id, config, async () => [novel]);
+  await profiles.rememberBrowserChannel(config);
+  await runProfileCommand("account rename", "流云摘星", config);
+  const next = await getProfileContext({
+    ...settings,
+    profile: join(dir, "other-project", "browser"),
+    channel: undefined,
+  });
+  assert.equal(next.account, "流云摘星");
+  assert.equal(next.profile, config.profile);
+  assert.equal(next.channel, "chrome");
+  assert.deepEqual(next.currentBook, novel);
+  await runProfileCommand("account use", "其他作者", next);
+  const other = await getProfileContext(settings);
+  assert.notEqual(other.profile, next.profile);
+  await assert.rejects(
+    runProfileCommand("account rename", "流云摘星", other),
+    /已存在/,
+  );
+  await runProfileCommand("account use", "流云摘星", other);
+  assert.equal((await getProfileContext(settings)).profile, config.profile);
+});
+
+test("legacy account registries retain profile paths when imported into the global registry", async (t) => {
+  const dir = await home(t);
+  const legacy = {
+    profile: join(dir, "legacy", "browser"),
+    origin: "https://fanqienovel.com",
+    accountsHome: join(dir, "legacy"),
+  };
+  const initial = await getProfileContext(legacy);
+  await runProfileCommand("account use", "旧作者", initial);
+  const before = await getProfileContext(legacy);
+  const global = { ...legacy, accountsHome: join(dir, "global") };
+  const migrated = await getProfileContext(global);
+  assert.equal(migrated.account, "旧作者");
+  assert.equal(migrated.profile, before.profile);
+  const again = await getProfileContext({
+    ...global,
+    profile: join(dir, "new-project", "browser"),
+  });
+  assert.equal(again.profile, before.profile);
+  assert.equal(again.account, "旧作者");
+});
+
+test("a fresh project stores credentials in the global account home", async (t) => {
+  const dir = await home(t);
+  const config = await getProfileContext({
+    accountsHome: join(dir, "global"),
+    profile: join(dir, "project", "browser"),
+    origin: "https://fanqienovel.com",
+  });
+  assert.equal(config.profile, join(dir, "global", "browser"));
+});
+
+test("reusing an old alias after rename creates a separate session", async (t) => {
+  const dir = await home(t);
+  const settings = {
+    accountsHome: dir,
+    profile: join(dir, "browser"),
+    origin: "https://fanqienovel.com",
+  };
+  const initial = await getProfileContext(settings);
+  await runProfileCommand("account use", "原名字", initial);
+  const first = await getProfileContext(settings);
+  await runProfileCommand("account rename", "新名字", first);
+  await runProfileCommand(
+    "account use",
+    "原名字",
+    await getProfileContext(settings),
+  );
+  const second = await getProfileContext(settings);
+  assert.notEqual(second.profile, first.profile);
+  assert.notEqual(second.sessionFile, first.sessionFile);
+});
+
+test("an unrelated project's legacy config cannot override or break the global account", async (t) => {
+  const dir = await home(t);
+  const settings = {
+    accountsHome: join(dir, "global"),
+    profile: join(dir, "global", "browser"),
+    origin: "https://fanqienovel.com",
+  };
+  const initial = await getProfileContext(settings);
+  await runProfileCommand("account use", "全局作者", initial);
+  const legacyFile = join(
+    dir,
+    "unrelated",
+    "accounts",
+    initial.profileStateFile.split("/").at(-2),
+    "accounts.json",
+  );
+  await mkdir(dirname(legacyFile), { recursive: true });
+  await writeFile(legacyFile, "invalid-json");
+  const next = await getProfileContext({
+    ...settings,
+    profile: join(dir, "unrelated", "browser"),
+  });
+  assert.equal(next.account, "全局作者");
 });

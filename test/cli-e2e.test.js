@@ -33,6 +33,7 @@ test("CLI workflow against a local author console, including repeat and resume",
   const env = {
     ...process.env,
     FANQIE_HOME: dir,
+    FANQIE_ACCOUNTS_HOME: dir,
     FANQIE_TEST_ORIGIN: site.origin,
   };
   const cli = async (...args) =>
@@ -57,7 +58,13 @@ test("CLI workflow against a local author console, including repeat and resume",
     execute(
       process.execPath,
       ["bin/fanqie.js", "books", "list", "--headless", "--json"],
-      { env: { ...env, FANQIE_HOME: join(dir, "another-author") } },
+      {
+        env: {
+          ...env,
+          FANQIE_HOME: join(dir, "another-author"),
+          FANQIE_ACCOUNTS_HOME: join(dir, "another-author"),
+        },
+      },
     ),
     /login/,
   );
@@ -255,6 +262,7 @@ test("batch stops at a conflicting chapter and resumes without resending acknowl
   const env = {
     ...process.env,
     FANQIE_HOME: dir,
+    FANQIE_ACCOUNTS_HOME: dir,
     FANQIE_TEST_ORIGIN: site.origin,
   };
   const cli = async (...args) =>
@@ -306,6 +314,7 @@ test("missing acknowledgement leaves an uncertain task and blocks automatic rese
   const env = {
     ...process.env,
     FANQIE_HOME: dir,
+    FANQIE_ACCOUNTS_HOME: dir,
     FANQIE_TEST_ORIGIN: site.origin,
   };
   const cli = async (...args) =>

@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import { resolve } from "node:path";
 import lockfile from "proper-lockfile";
+import { rememberBrowserChannel } from "./profiles.js";
 
 const done = new Set([
   "filled",
@@ -119,7 +120,10 @@ export async function withBrowser(settings, operation) {
     const { openBrowser } = await import("./browser.js");
     const browser = await openBrowser(settings);
     try {
-      return await operation(browser);
+      const result = await operation(browser);
+      await browser.saveSession();
+      await rememberBrowserChannel(settings);
+      return result;
     } finally {
       await browser.close();
     }

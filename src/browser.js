@@ -2,6 +2,7 @@ import path from "node:path";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 
+import { restoreSession, saveSession } from "./browser-session.js";
 import { setPicker } from "./picker.js";
 import { listBooks, loginAccount } from "./books.js";
 import { createBook, updateBook } from "./create-book.js";
@@ -11,12 +12,19 @@ export async function openBrowser({
   origin = "https://fanqienovel.com",
   headless = false,
   channel,
+  sessionFile,
 }) {
   const context = await chromium.launchPersistentContext(profile, {
     headless,
     channel,
     timezoneId: "Asia/Shanghai",
   });
+  try {
+    await restoreSession(context, sessionFile);
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
   const page = context.pages()[0] || (await context.newPage());
   page.setDefaultTimeout(10000);
   function management(book) {
@@ -337,6 +345,7 @@ export async function openBrowser({
   }
   return {
     perform,
+    saveSession: () => saveSession(context, sessionFile),
     listBooks: () => listBooks(page, origin),
     async bookOptions(channel, selection) {
       const { options } = await import("./catalog.js");

@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { mkdir, readFile, rename, rm, writeFile, stat } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
 import lockfile from "proper-lockfile";
 
 export const profileCommandSpecs = {
   "account list": ["json"],
   "account current": ["json"],
   "account use": ["json"],
+  "account rename": ["json"],
   "books current": ["json"],
   "books use": ["headless", "json"],
 };
@@ -28,16 +30,18 @@ function validBook(book) {
   );
 }
 
-async function readState(file) {
+async function readState(file, initialize) {
   let raw;
   try {
     raw = await readFile(file, "utf8");
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    return {
-      account: defaultAccount,
-      accounts: [{ name: defaultAccount, currentBook: null }],
-    };
+    return (
+      (initialize && (await initialize())) || {
+        account: defaultAccount,
+        accounts: [{ name: defaultAccount, currentBook: null }],
+      }
+    );
   }
   const state = JSON.parse(raw);
   if (
@@ -46,7 +50,12 @@ async function readState(file) {
       (entry) =>
         typeof entry?.name === "string" &&
         validName.test(entry.name) &&
-        validBook(entry.currentBook),
+        validBook(entry.currentBook) &&
+        (entry.profile === undefined ||
+          (typeof entry.profile === "string" &&
+            resolve(entry.profile) === entry.profile)) &&
+        (entry.browserChannel === undefined ||
+          ["chromium", "chrome", "msedge"].includes(entry.browserChannel)),
     ) ||
     new Set(state.accounts.map((entry) => entry.name)).size !==
       state.accounts.length ||
@@ -56,24 +65,85 @@ async function readState(file) {
   return state;
 }
 
-// Use the original browser directory for default so existing logins stay valid.
+// The global registry owns account selection. Legacy profiles keep their paths so
+// existing cookies and publishing jobs remain usable without copying a live DB.
 export async function getProfileContext(settings) {
-  const dir = join(
-    dirname(settings.profile),
-    "accounts",
-    digest(settings.origin),
+  const home = resolve(
+    settings.accountsHome || join(homedir(), ".fanqie-publish-cli"),
   );
+  const dir = join(home, "accounts", digest(settings.origin));
   const profileStateFile = join(dir, "accounts.json");
-  const { account, accounts } = await readState(profileStateFile);
-  const { currentBook } = accounts.find(({ name }) => name === account);
-  const profile =
-    account === defaultAccount
-      ? settings.profile
-      : join(dir, digest(account), basename(settings.profile));
-  return { ...settings, profile, account, currentBook, profileStateFile };
+  const defaultProfile =
+    settings.origin === "https://fanqienovel.com"
+      ? join(home, "browser")
+      : join(dir, "default", "browser");
+  const state = await changeState(
+    profileStateFile,
+    (state) => {
+      for (const entry of state.accounts) {
+        entry.profile ??=
+          entry.name === defaultAccount
+            ? defaultProfile
+            : join(dir, digest(entry.name), "browser");
+      }
+      return state;
+    },
+    async () => {
+      const legacyHome = dirname(settings.profile);
+      const legacyDir = join(legacyHome, "accounts", digest(settings.origin));
+      const legacyStateFile = join(legacyDir, "accounts.json");
+      const legacy = await readState(legacyStateFile);
+      const legacyRegistryExists = await stat(legacyStateFile).then(
+        () => true,
+        (error) => {
+          if (error.code === "ENOENT") return false;
+          throw error;
+        },
+      );
+      const legacyBrowserExists = await stat(settings.profile).then(
+        () => true,
+        (error) => {
+          if (error.code === "ENOENT") return false;
+          throw error;
+        },
+      );
+      const legacyDefaultProfile =
+        legacyRegistryExists || legacyBrowserExists
+          ? settings.profile
+          : defaultProfile;
+      for (const entry of legacy.accounts) {
+        entry.profile ??=
+          entry.name === defaultAccount
+            ? legacyDefaultProfile
+            : join(legacyDir, digest(entry.name), basename(settings.profile));
+      }
+      return legacy;
+    },
+  );
+  const entry = state.accounts.find(({ name }) => name === state.account);
+  const channel = settings.channel ?? entry.browserChannel;
+  return {
+    ...settings,
+    channel: channel === "chromium" ? undefined : channel,
+    profile: entry.profile,
+    sessionFile: entry.profile + ".session.json",
+    account: state.account,
+    currentBook: entry.currentBook,
+    profileStateFile,
+  };
 }
 
-async function changeState(file, change) {
+export async function rememberBrowserChannel(config) {
+  if (!config.profileStateFile) return;
+  await changeState(config.profileStateFile, (state) => {
+    const entry = state.accounts.find(
+      (entry) => entry.profile === config.profile,
+    );
+    if (entry) entry.browserChannel = config.channel || "chromium";
+  });
+}
+
+async function changeState(file, change, initialState) {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   const release = await lockfile.lock(file, {
     realpath: false,
@@ -81,7 +151,7 @@ async function changeState(file, change) {
   });
   const temp = file + "." + randomUUID() + ".tmp";
   try {
-    const state = await readState(file);
+    const state = await readState(file, initialState);
     const result = change(state);
     await writeFile(temp, JSON.stringify(state, null, 2) + "\n", {
       mode: 0o600,
@@ -112,16 +182,33 @@ export async function runProfileCommand(cmd, value, config, listBooks) {
   if (cmd === "account list") return readState(profileStateFile);
   if (cmd === "account current" || cmd === "books current")
     return { account, currentBook };
-  if (cmd === "account use") {
+  if (cmd === "account use" || cmd === "account rename") {
     const name = value?.normalize("NFC");
     if (!name || name.trim() !== name || !validName.test(name))
       throw Error(
         "账号别名需以文字或数字开头，最多 64 字，可包含空格、点、下划线和短横线",
       );
     return changeState(profileStateFile, (state) => {
+      if (cmd === "account rename") {
+        if (state.account !== account)
+          throw Error("操作期间已切换账号，请重试");
+        if (
+          name !== account &&
+          state.accounts.some((entry) => entry.name === name)
+        )
+          throw Error("账号别名已存在：" + name);
+        const entry = state.accounts.find((entry) => entry.name === account);
+        entry.name = name;
+        state.account = name;
+        return { account: name, currentBook: entry.currentBook };
+      }
       let entry = state.accounts.find((item) => item.name === name);
       if (!entry) {
-        entry = { name, currentBook: null };
+        entry = {
+          name,
+          currentBook: null,
+          profile: join(dirname(profileStateFile), randomUUID(), "browser"),
+        };
         state.accounts.push(entry);
       }
       state.account = name;

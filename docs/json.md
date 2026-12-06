@@ -154,7 +154,7 @@ fanqie-publish-cli report serial.job.json --json
 | `books create` 预览最简文件 | `{"status":"preview","book":{"title":"钟楼来信","contractMode":"completed"}}` |
 | `books create --confirm` | `{"status":"created","book":{"id":"123","title":"钟楼来信"}}` |
 | `books update --confirm` | `{"status":"updated","book":{"id":"123","title":"钟楼来信"}}` |
-| `account use 作者甲`、`account current` 或 `books current` | `{"account":"作者甲","currentBook":null}`。已选作品时，`currentBook` 是含字符串 `id`、`title` 的对象。 |
+| `account use 作者甲`、`account rename 新别名`、`account current` 或 `books current` | `{"account":"作者甲","currentBook":null}`。已选作品时，`currentBook` 是含字符串 `id`、`title` 的对象。 |
 | `account list` | `{"account":"default","accounts":[{"name":"default","currentBook":null}]}` |
 | `books use 钟楼来信` | `{"account":"作者甲","currentBook":{"id":"123","title":"钟楼来信"}}` |
 

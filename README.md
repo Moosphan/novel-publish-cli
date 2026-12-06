@@ -33,7 +33,19 @@ fanqie-publish-cli books current
 
 `account list` 列出本地账号，`account current` 显示当前别名和作品。`books use` 支持完整书名或 ID，同名时传 ID。选好作品后，更新资料、查章节和生成计划都可省略 `--book`，显式传入的书号优先。切回别名会恢复该账号的默认作品。
 
-`FANQIE_HOME` 仍可指定独立的数据目录，默认为 `~/.fanqie-publish-cli`。`account use default` 复用该目录原有的登录会话。v0.5.0 新计划在生成时绑定账号目录和作品，续跑使用原账号。已登录的会话可以加 `--headless` 运行。
+账号索引、当前账号和登录会话保存在全局 `~/.fanqie-publish-cli`，从任意项目目录运行都复用同一套账号。每个账号分别保存默认作品、浏览器类型、Cookie 和 Local Storage。首次成功联网后会生成权限为 `0600` 的会话备份，浏览器目录丢失或 Cookie 无法解密时自动恢复缺失项，已刷新的 Cookie 继续沿用。番茄服务端撤销或过期的登录仍需重新认证。
+
+如果以前用 `default` 登录，想给这个已登录账号起名，先切回它，再运行重命名命令。重命名保留浏览器目录、Cookie 和已创建任务的绑定。
+
+```sh
+fanqie-publish-cli account use default
+fanqie-publish-cli account rename 作者甲
+fanqie-publish-cli books list --headless
+```
+
+`account use 新别名` 会创建独立账号，首次登录由对应作者认证。`account use 已有别名` 恢复该账号的会话。使用系统 Chrome 首次登录时设置 `FANQIE_BROWSER_CHANNEL=chrome`，成功联网后 CLI 会记住选择，后续命令可省略此变量。
+
+`FANQIE_HOME` 用于兼容旧目录迁移，全局账号索引首次初始化时会导入其中的旧账号，并保留原浏览器路径与任务绑定。之后改变该变量或工作目录，继续使用全局当前账号。`FANQIE_ACCOUNTS_HOME` 可显式迁移整套全局配置或隔离测试环境。旧路径在迁移后仍用于对应账号的浏览器数据。各账号会话备份属于登录凭据，应保存在本机用户目录中。
 
 ## 用代号建书或更新分类
 

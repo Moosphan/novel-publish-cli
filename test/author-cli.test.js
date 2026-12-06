@@ -17,7 +17,12 @@ const scheduleDate = "2099-01-01";
 async function sandbox(t, origin) {
   const dir = await mkdtemp(join(tmpdir(), "fanqie-author-cli-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const env = { ...process.env, FANQIE_HOME: dir, FANQIE_TEST_ORIGIN: origin };
+  const env = {
+    ...process.env,
+    FANQIE_HOME: dir,
+    FANQIE_ACCOUNTS_HOME: dir,
+    FANQIE_TEST_ORIGIN: origin,
+  };
   const cli = async (...args) => {
     const { stdout } = await run(
       process.execPath,

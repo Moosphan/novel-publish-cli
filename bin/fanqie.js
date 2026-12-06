@@ -39,7 +39,7 @@ const bookFieldHelp = [
 ];
 const help = [
   "fanqie-publish-cli · 番茄作家作品管理与章节发布",
-  "  account use 本地别名 | account list | account current",
+  "  account use 本地别名 | account rename 新别名 | account list | account current",
   "  login [--book ID] [--json]",
   "  books use 书号或完整书名 | books current",
   "  books options --channel male|female [--category 代号] [--search 关键字] [--offline] [--json]",
@@ -64,7 +64,7 @@ const help = [
   "  help catalog   离线查看全部分类、标签的中文名称与代号对照表",
   "  help json   查看输入字段、任务文件和各命令的 JSON 返回示例",
   "plan 在本地生成含正文的计划，默认 fill。时间按北京时间。run 可恢复同一任务。",
-  "FANQIE_HOME 设置账号数据目录；FANQIE_BROWSER_CHANNEL 可设 chrome 或 msedge。",
+  "FANQIE_ACCOUNTS_HOME 设置全局账号目录；FANQIE_HOME 兼容旧目录迁移；FANQIE_BROWSER_CHANNEL 可设 chrome 或 msedge。",
 ].join("\n");
 const editableFields = ["cover", "synopsis", "protagonist", "protagonist2"];
 const bookExamples = {
@@ -125,6 +125,10 @@ function settings(headless) {
   }
   return {
     origin,
+    accountsHome: resolve(
+      process.env.FANQIE_ACCOUNTS_HOME ||
+        join(homedir(), ".fanqie-publish-cli"),
+    ),
     profile: resolve(
       process.env.FANQIE_HOME || join(homedir(), ".fanqie-publish-cli"),
       subdir,
@@ -300,6 +304,7 @@ async function main() {
   });
   const takesArgument = [
     "account use",
+    "account rename",
     "books use",
     "chapters diff",
     "plan",

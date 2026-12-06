@@ -4,3 +4,4 @@ dist/
 *.job.json.lock/
 .fanqie*/
 .DS_Store
+*.session.json

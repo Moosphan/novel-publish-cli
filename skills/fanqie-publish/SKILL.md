@@ -7,7 +7,11 @@ description: 使用 fanqie-publish-cli 管理番茄长篇账号和作品、查�
 
 调用已安装的 `fanqie-publish-cli`，加 `--json` 读取结果。书号和章节 ID 均按字符串处理。需要模板或字段定义时运行 `help json`。CLI 若缺失，按项目 README 安装。
 
-**目标账号与作品。** 先读 `account current`。按用户指定切换本地别名 `account use 别名`，首次登录由作者在 `login` 打开的浏览器中认证。沿用作者指定的 `FANQIE_HOME`。用 `books list` 核对书名与 ID，重名时让作者选书号。用户要求设为默认作品时运行 `books use 书号或完整书名`。各账号分别记忆当前作品，单次任务可以显式指定 `--book ID`。
+**全局账号与会话。** 登录账号与当前账号由 CLI 全局保存，与稿件目录、项目目录及当前工作目录无关。先运行 `account current` 和 `account list`，已有目标别名就用 `account use 别名` 切换，再用 `books list --headless` 验证缓存会话。`FANQIE_ACCOUNTS_HOME` 是整套全局配置的位置，日常跨项目操作保持一致。`FANQIE_HOME` 仅用于首次导入旧配置。沿用同一账号保存的浏览器类型，首次使用 Chrome 可设置 `FANQIE_BROWSER_CHANNEL=chrome`，成功联网后 CLI 自动记忆。
+
+**旧登录与账号命名。** `account use 新别名` 创建新的独立账号。若目标账号以前登录在 `default` 或其他别名中，先验证那个会话的作品归属，确认后用 `account rename 新别名` 给当前账号重命名，保留 Cookie、默认作品和任务绑定。别名已存在时先分别核对两个会话的归属。连接超时、浏览器目录占用或别名选错时，先诊断网络、进程和全局账号选择。CLI 会从该账号的会话备份恢复缺失 Cookie 与 Local Storage，确认目标会话经平台校验失效后才打开 `login` 由作者认证。
+
+**目标作品。** 用 `books list` 核对书名与 ID，重名时让作者选书号。用户要求设为默认作品时运行 `books use 书号或完整书名`。各账号分别记忆当前作品，单次任务可以显式指定 `--book ID`。
 
 **选分类与活动。** 从 `books options --channel male|female --json` 按频道、阅读或内容标签、具体分组取代号。征文活动需按目标主分类再查一次 `--category 主分类代号`。用 `--search` 缩小结果。离线准备资料加 `--offline`，账号的签约资格和活动用在线结果核对。`activities: null` 表示未取得可验证的活动列表。保留历史输入中的有效中文名称，新命令和资料优先传代号。
 
