@@ -1,14 +1,16 @@
 {
-  "name": "fanqie-publish-cli",
-  "version": "0.5.1",
-  "description": "Import, schedule and submit local chapters to the Fanqie author console.",
+  "name": "novel-publish-cli",
+  "version": "0.6.0",
+  "description": "Multi-platform publishing and author management with isolated Fanqie and Qidian adapters.",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": ">=22"
   },
   "bin": {
-    "fanqie-publish-cli": "./bin/fanqie.js"
+    "novel-publish-cli": "./bin/novel.js",
+    "fanqie-publish-cli": "./bin/fanqie.js",
+    "qidian-publish-cli": "./bin/qidian.js"
   },
   "files": [
     "bin",
@@ -33,6 +35,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Moosphan/fanqie-publish-cli.git"
+    "url": "git+https://github.com/Moosphan/novel-publish-cli.git"
   }
 }
