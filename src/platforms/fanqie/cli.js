@@ -450,4 +450,3 @@ export async function run(argv = process.argv.slice(2)) {
   else job = await loadJob(path);
   printJob(job, v.json ? "json" : v.format || "table");
 }
-
