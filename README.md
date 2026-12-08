@@ -1,6 +1,6 @@
 # novel-publish-cli
 
-![novel-publish-cli · 一站式小说发布与管理](docs/novel-publish-cli-banner.png)
+![novel-publish-cli · 一站式小说发布与管理，支持番茄小说与起点中文网](docs/novel-publish-cli-banner.png)
 
 在终端集中管理多个写作平台的账号、作品和章节。当前接入番茄小说与起点中文网，提供建书、稿件导入、草稿、发布与平台定时排期。共用模块处理本地内容和任务文件，各平台实现自己的登录、字段校验和提交流程。
 
